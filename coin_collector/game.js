@@ -280,11 +280,15 @@ var START = { x: 0, z: 10 };
 var boxes = [];                // things drawn as cubes
 var solids = [];               // 2D footprints the player cannot walk through
 var coins = [];
-// Moving red block. It slides back and forth along one axis:
+// Moving red blocks. Each one slides back and forth along one axis:
 //   position = amp * sin(time * speed + phase)  on the sliding axis, 'fixed' on the other.
 // size is 1.0 so a jump (peak height 1.6) clears them.
 var hazards = [
-    { axis: "x", fixed:  0.0, amp: 10, speed: 0.7, phase: 0.0, size: 1.0, x: 0, z: 0 }
+    { axis: "x", fixed:  0.0, amp: 10, speed: 0.7, phase: 0.0, size: 1.0, x: 0, z: 0 },
+    { axis: "z", fixed:  1.0, amp:  7, speed: 0.9, phase: 1.5, size: 1.0, x: 0, z: 0 },
+    { axis: "z", fixed: -6.0, amp:  4, speed: 1.3, phase: 0.5, size: 1.0, x: 0, z: 0 },
+    { axis: "x", fixed: -1.5, amp:  8, speed: 1.1, phase: 2.5, size: 1.0, x: 0, z: 0 },
+    { axis: "x", fixed:  8.0, amp:  9, speed: 1.0, phase: 4.0, size: 1.0, x: 0, z: 0 }
 ];
 var lightPos = [0, 6, 0];
 
