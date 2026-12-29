@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Coin Collector Arena</title>
+<style>
+  body { margin: 0; background: #111; color: #fff; font-family: Arial, sans-serif;
+         display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+  #wrap { position: relative; width: 960px; height: 540px; }
+  canvas { display: block; background: #000; }
+  #hud  { position: absolute; top: 10px; left: 14px; font-size: 20px; text-shadow: 0 0 4px #000; }
+  #msg  { position: absolute; top: 42%; width: 100%; text-align: center; font-size: 36px;
+          font-weight: bold; text-shadow: 0 0 6px #000; pointer-events: none; }
+  #help { position: absolute; bottom: 14px; width: 100%; text-align: center; font-size: 15px;
+          text-shadow: 0 0 4px #000; pointer-events: none; }
+  #cross { position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px;
+           border: 2px solid rgba(255,255,255,0.7); border-radius: 50%; pointer-events: none; }
+</style>
+</head>
+
+<!-- ============ VERTEX SHADER ============ -->
+<!-- Applies Model -> View -> Projection and passes world-space data to the fragment shader -->
+<script id="vertex-shader" type="x-shader/x-vertex">
+attribute vec4 vPosition;
+attribute vec3 vNormal;
+attribute vec2 vTexCoord;
+
+uniform mat4 uModel;        // object -> world (translate / rotate / scale)
+uniform mat4 uView;         // world -> camera (first-person camera)
+uniform mat4 uProjection;   // camera -> clip space (perspective)
+uniform vec2 uTexScale;     // how many times the texture repeats on the object
+
+varying vec3 fNormal;
+varying vec3 fWorldPos;
+varying vec2 fTexCoord;
+
+void main()
+{
+    vec4 worldPos = uModel * vPosition;
+    fWorldPos = worldPos.xyz;
+    fNormal   = (uModel * vec4(vNormal, 0.0)).xyz;
+    fTexCoord = vTexCoord * uTexScale;
+    gl_Position = uProjection * uView * worldPos;
+}
+</script>
+
+<!-- ============ FRAGMENT SHADER ============ -->
+<!-- Per-fragment Phong lighting: ambient + diffuse + specular, with a point light -->
+<script id="fragment-shader" type="x-shader/x-fragment">
+precision mediump float;
+
+varying vec3 fNormal;
+varying vec3 fWorldPos;
+varying vec2 fTexCoord;
+
+uniform sampler2D uTexture;
+uniform vec3  uLightPos;
+uniform vec3  uEyePos;
+uniform vec3  uBaseColor;     // used when the object has no texture
+uniform float uUseTexture;    // 1.0 = use texture, 0.0 = use uBaseColor
+uniform float uShininess;     // Phong exponent
+uniform float uSpecStrength;  // how strong the highlight is
+uniform float uEmissive;      // 1.0 = draw flat bright (the lamp)
+
+void main()
+{
+    vec3 base = mix(uBaseColor, texture2D(uTexture, fTexCoord).rgb, uUseTexture);
+
+    if (uEmissive > 0.5) {
+        gl_FragColor = vec4(base, 1.0);
+        return;
+    }
+
+    vec3 N = normalize(fNormal);
+    vec3 toLight = uLightPos - fWorldPos;
+    float dist = length(toLight);
+    vec3 L = toLight / dist;
+    vec3 V = normalize(uEyePos - fWorldPos);
+    vec3 R = reflect(-L, N);
+
+    float atten = 1.0 / (1.0 + 0.003 * dist * dist);   // light fades with distance
+    float diff  = max(dot(N, L), 0.0);                   // diffuse term
+    float spec  = 0.0;
+    if (diff > 0.0) {
+        spec = pow(max(dot(R, V), 0.0), uShininess) * uSpecStrength;   // specular term
+    }
+
+    vec3 color = base * (0.30 + 1.2 * diff * atten) + vec3(spec * atten);
+    gl_FragColor = vec4(color, 1.0);
+}
+</script>
+
+<body>
+<div id="wrap">
+  <canvas id="gl-canvas" width="960" height="540">
+    Oops ... your browser doesn't support the HTML5 canvas element
+  </canvas>
+  <div id="hud"></div>
+  <div id="cross"></div>
+  <div id="msg"></div>
+  <div id="help">Click the game to start and capture the mouse &nbsp;|&nbsp; W A S D / Up Down: move &nbsp;|&nbsp;
+    Mouse or Left Right: look &nbsp;|&nbsp; Space: jump &nbsp;|&nbsp; R: restart &nbsp;|&nbsp; Esc: release mouse<br>
+    Collect all 10 coins. Avoid the sliding red block (jump over it)!</div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
