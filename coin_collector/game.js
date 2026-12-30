@@ -275,6 +275,7 @@ var ARENA = 12;                // arena spans -12 .. +12 on X and Z
 var EYE_HEIGHT = 1.6;
 var PLAYER_RADIUS = 0.3;
 var TOTAL_COINS = 10;
+var BONUS_SECONDS = 5;          // seconds a blue time bonus gives back
 var TIME_LIMIT = 75;           // seconds to collect every coin before GAME OVER
 var START = { x: 0, z: 10 };
 
@@ -301,6 +302,13 @@ var traps = [
     { x: -8.5, z: -2.0, hx: 1.0, hz: 1.0 },    // beside the west coin
     { x: -2.5, z:  7.0, hx: 1.5, hz: 1.0 },    // next to the south coin
     { x:  0.0, z: -4.2, hx: 1.5, hz: 0.8 }     // in the middle of the arena
+];
+
+// Time bonus pickups: blue spinning cubes. Collecting one rewinds the clock by BONUS_SECONDS.
+var bonuses = [
+    { x:  7.5, z: -1.5, phase: 0.0, collected: false },   // on the path of a sliding block
+    { x: -4.5, z:  0.5, phase: 2.0, collected: false },   // right in the middle sweep
+    { x:  3.5, z: -10.0, phase: 4.0, collected: false }   // quiet spot near the north wall
 ];
 var lightPos = [0, 6, 0];
 
@@ -339,6 +347,7 @@ function resetGame() {
     player.x = START.x; player.z = START.z; player.y = 0; player.vy = 0;
     player.yaw = 0; player.pitch = 0; player.onGround = true;
     coins.forEach(function (c) { c.collected = false; });
+    bonuses.forEach(function (b) { b.collected = false; });
     game.elapsed = 0; game.won = false; game.over = false; game.collected = 0;
     showMsg("", 0);
 }
@@ -477,6 +486,16 @@ function update(dt) {
                 showMsg("Coin! " + game.collected + " / " + TOTAL_COINS, 0.8);
             }
         });
+        // time bonuses: touching one gives time back (the clock never goes below 0 elapsed)
+        bonuses.forEach(function (b) {
+            if (b.collected) return;
+            var bx = player.x - b.x, bz = player.z - b.z;
+            if (bx * bx + bz * bz < 0.8 * 0.8) {
+                b.collected = true;
+                game.elapsed = Math.max(0, game.elapsed - BONUS_SECONDS);
+                showMsg("+" + BONUS_SECONDS + " seconds!", 0.8);
+            }
+        });
         if (game.collected >= TOTAL_COINS) {
             game.won = true;
             showMsg("YOU WIN!  Time: " + game.elapsed.toFixed(1) + "s  (press R to play again)", Infinity);
@@ -557,6 +576,14 @@ function render() {
                  { color: [0.25, 0.04, 0.04], shininess: 4, spec: 0.0 });
         drawMesh(cubeMesh, null, modelMatrix([t.x, 0.03, t.z], [2 * t.hx, 0.04, 2 * t.hz]),
                  { color: [1.0 * glow, 0.25 * glow, 0.05 * glow], emissive: true });
+    });
+
+    // Time bonus pickups: spinning, bobbing blue cubes
+    bonuses.forEach(function (b) {
+        if (b.collected) return;
+        var bob = 1.0 + 0.15 * Math.sin(game.t * 3 + b.phase);
+        drawMesh(cubeMesh, null, modelMatrix([b.x, bob, b.z], [0.5, 0.5, 0.5], game.t * 2.0 + b.phase),
+                 { color: [0.15, 0.5, 1.0], shininess: 80, spec: 0.9 });
     });
 
     // Coins: spinning + bobbing, shiny gold material
