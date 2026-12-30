@@ -1,85 +1,22 @@
 "use strict";
 /* ==========================================================================
    COIN COLLECTOR ARENA - first-person 3D game in plain WebGL
-   Goal: collect all 10 spinning coins while avoiding the sliding red block.
+   Goal: collect all 10 spinning coins before the timer runs out. Avoid the
+   sliding red blocks and the glowing red floor traps; blue cubes give time back.
 
-   Sections
-     1. Matrix helpers      (translate / scale / rotate / lookAt / perspective)
-     2. WebGL setup         (shaders, buffers, textures)
+   Files (loaded in this order by index.html)
+     math.js      section 1  matrix helpers (translate / scale / rotate / lookAt / perspective)
+     textures.js  section 4  procedural textures (floor, brick, crate drawn with canvas 2D)
+     input.js     section 6  keyboard, mouse look, jump
+     game.js      this file: sections 2, 3, 5, 7, 8 and the main loop
+
+   Sections in this file (numbers kept the same as in the full walkthrough)
+     2. WebGL setup         (shaders, buffers, textures are created in init())
      3. Geometry            (cube and coin meshes)
-     4. Procedural textures (floor, brick, crate drawn with canvas 2D)
      5. Scene + game state
-     6. Input               (keyboard, mouse look, jump)
      7. Update              (movement, collision, animation, game rules)
      8. Render              (model / view / projection + lighting uniforms)
    ========================================================================== */
-
-/* ---------- 1. MATRIX HELPERS ---------------------------------------------
-   All matrices are 4x4, stored column-major in a Float32Array (what WebGL
-   expects). Final transform of a vertex:  P * V * M * vertex               */
-function mat4Identity() {
-    return new Float32Array([1,0,0,0,  0,1,0,0,  0,0,1,0,  0,0,0,1]);
-}
-function mat4Multiply(a, b) {               // returns a * b
-    var out = new Float32Array(16);
-    for (var col = 0; col < 4; col++) {
-        for (var row = 0; row < 4; row++) {
-            var s = 0;
-            for (var k = 0; k < 4; k++) s += a[k * 4 + row] * b[col * 4 + k];
-            out[col * 4 + row] = s;
-        }
-    }
-    return out;
-}
-function mat4Translate(x, y, z) {
-    var m = mat4Identity(); m[12] = x; m[13] = y; m[14] = z; return m;
-}
-function mat4Scale(x, y, z) {
-    var m = mat4Identity(); m[0] = x; m[5] = y; m[10] = z; return m;
-}
-function mat4RotateY(a) {                   // rotation around the vertical axis
-    var c = Math.cos(a), s = Math.sin(a);
-    var m = mat4Identity(); m[0] = c; m[2] = -s; m[8] = s; m[10] = c; return m;
-}
-// Projection matrix: makes far objects smaller (perspective)
-function mat4Perspective(fovy, aspect, near, far) {
-    var f = 1 / Math.tan(fovy / 2);
-    var m = new Float32Array(16);
-    m[0]  = f / aspect;
-    m[5]  = f;
-    m[10] = (far + near) / (near - far);
-    m[11] = -1;
-    m[14] = 2 * far * near / (near - far);
-    return m;
-}
-// View matrix: places the camera at 'eye' looking at 'target'
-function mat4LookAt(eye, target, up) {
-    var fx = target[0] - eye[0], fy = target[1] - eye[1], fz = target[2] - eye[2];
-    var fl = Math.sqrt(fx * fx + fy * fy + fz * fz);
-    fx /= fl; fy /= fl; fz /= fl;                                   // forward
-    var sx = fy * up[2] - fz * up[1];                               // side = f x up
-    var sy = fz * up[0] - fx * up[2];
-    var sz = fx * up[1] - fy * up[0];
-    var sl = Math.sqrt(sx * sx + sy * sy + sz * sz);
-    sx /= sl; sy /= sl; sz /= sl;
-    var ux = sy * fz - sz * fy;                                     // true up = s x f
-    var uy = sz * fx - sx * fz;
-    var uz = sx * fy - sy * fx;
-    var m = new Float32Array(16);
-    m[0] = sx; m[1] = ux; m[2]  = -fx;
-    m[4] = sy; m[5] = uy; m[6]  = -fy;
-    m[8] = sz; m[9] = uz; m[10] = -fz;
-    m[12] = -(sx * eye[0] + sy * eye[1] + sz * eye[2]);
-    m[13] = -(ux * eye[0] + uy * eye[1] + uz * eye[2]);
-    m[14] =  (fx * eye[0] + fy * eye[1] + fz * eye[2]);
-    m[15] = 1;
-    return m;
-}
-// Model matrix = Translate * RotateY * Scale
-function modelMatrix(pos, scale, rotY) {
-    var m = mat4Multiply(mat4RotateY(rotY || 0), mat4Scale(scale[0], scale[1], scale[2]));
-    return mat4Multiply(mat4Translate(pos[0], pos[1], pos[2]), m);
-}
 
 /* ---------- 2. WEBGL SETUP ---------------------------------------------- */
 var canvas, gl, program;
@@ -212,64 +149,6 @@ function buildCoin(r, thick, seg) {
     return makeMesh(P, N, T);
 }
 
-/* ---------- 4. PROCEDURAL TEXTURES (drawn with canvas 2D) ---------------- */
-function makeTexture(drawFn) {
-    var c = document.createElement("canvas");
-    c.width = 256; c.height = 256;
-    drawFn(c.getContext("2d"));
-    var tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-    return tex;
-}
-function speckle(ctx, n) {
-    for (var i = 0; i < n; i++) {
-        ctx.fillStyle = Math.random() < 0.5 ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.06)";
-        ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-    }
-}
-function drawFloorTexture(ctx) {            // green checker tiles with grout
-    for (var y = 0; y < 2; y++) {
-        for (var x = 0; x < 2; x++) {
-            ctx.fillStyle = ((x + y) % 2 === 0) ? "#5f8f5f" : "#47724b";
-            ctx.fillRect(x * 128, y * 128, 128, 128);
-        }
-    }
-    ctx.strokeStyle = "#2b3d2b"; ctx.lineWidth = 6;
-    ctx.strokeRect(0, 0, 256, 256);
-    ctx.beginPath(); ctx.moveTo(128, 0); ctx.lineTo(128, 256);
-    ctx.moveTo(0, 128); ctx.lineTo(256, 128); ctx.stroke();
-    speckle(ctx, 2500);
-}
-function drawBrickTexture(ctx) {            // red bricks with mortar
-    ctx.fillStyle = "#b9b3a6"; ctx.fillRect(0, 0, 256, 256);
-    for (var row = 0; row < 8; row++) {
-        var offset = (row % 2) * 32;
-        for (var x = -64; x < 256 + 64; x += 64) {
-            var shade = 150 + Math.floor(Math.random() * 40);
-            ctx.fillStyle = "rgb(" + shade + "," + Math.floor(shade * 0.33) + "," + Math.floor(shade * 0.25) + ")";
-            ctx.fillRect(x + offset + 2, row * 32 + 2, 60, 28);
-        }
-    }
-    speckle(ctx, 2500);
-}
-function drawCrateTexture(ctx) {            // wooden crate with frame and cross brace
-    ctx.fillStyle = "#a8742f"; ctx.fillRect(0, 0, 256, 256);
-    ctx.strokeStyle = "#7c5220"; ctx.lineWidth = 3;
-    for (var x = 32; x < 256; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke(); }
-    ctx.lineWidth = 18; ctx.strokeStyle = "#5e3c14"; ctx.strokeRect(9, 9, 238, 238);
-    ctx.lineWidth = 14;
-    ctx.beginPath(); ctx.moveTo(14, 14); ctx.lineTo(242, 242);
-    ctx.moveTo(242, 14); ctx.lineTo(14, 242); ctx.stroke();
-    speckle(ctx, 2000);
-}
-
 /* ---------- 5. SCENE + GAME STATE --------------------------------------- */
 var ARENA = 12;                // arena spans -12 .. +12 on X and Z
 var EYE_HEIGHT = 1.6;
@@ -355,45 +234,6 @@ function resetGame() {
 function showMsg(text, seconds) {
     document.getElementById("msg").textContent = text;
     game.msgTimer = seconds;
-}
-
-/* ---------- 6. INPUT ---------------------------------------------------- */
-var keys = {};
-var dragging = false;
-
-function startGame() {
-    if (!game.started) {
-        game.started = true;
-        document.getElementById("help").style.display = "none";
-    }
-}
-
-function setupInput() {
-    document.addEventListener("keydown", function (e) {
-        keys[e.code] = true;
-        if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(e.code) >= 0) e.preventDefault();
-        if (e.code === "KeyR") { resetGame(); }
-        if (e.code !== "Escape") startGame();
-    });
-    document.addEventListener("keyup", function (e) { keys[e.code] = false; });
-
-    // Click = start the game and capture the mouse (pointer lock)
-    canvas.addEventListener("click", function () {
-        startGame();
-        try { if (canvas.requestPointerLock) canvas.requestPointerLock(); } catch (err) { /* ignore */ }
-    });
-    canvas.addEventListener("mousedown", function () { dragging = true; });
-    document.addEventListener("mouseup", function () { dragging = false; });
-
-    // Mouse look: works with pointer lock, or by dragging if the lock is unavailable
-    document.addEventListener("mousemove", function (e) {
-        var locked = (document.pointerLockElement === canvas);
-        if (locked || dragging) {
-            player.yaw   += (e.movementX || 0) * 0.0025;
-            player.pitch -= (e.movementY || 0) * 0.0025;
-            player.pitch = Math.max(-1.4, Math.min(1.4, player.pitch));
-        }
-    });
 }
 
 /* ---------- 7. UPDATE (game logic + animation) -------------------------- */
