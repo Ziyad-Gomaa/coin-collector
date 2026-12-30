@@ -275,6 +275,7 @@ var ARENA = 12;                // arena spans -12 .. +12 on X and Z
 var EYE_HEIGHT = 1.6;
 var PLAYER_RADIUS = 0.3;
 var TOTAL_COINS = 10;
+var TIME_LIMIT = 75;           // seconds to collect every coin before GAME OVER
 var START = { x: 0, z: 10 };
 
 var boxes = [];                // things drawn as cubes
@@ -293,7 +294,7 @@ var hazards = [
 var lightPos = [0, 6, 0];
 
 var player = { x: 0, y: 0, z: 0, vy: 0, yaw: 0, pitch: 0, onGround: true };  // y = height of feet
-var game = { t: 0, elapsed: 0, started: false, won: false, collected: 0, msgTimer: 0 };
+var game = { t: 0, elapsed: 0, started: false, won: false, over: false, collected: 0, msgTimer: 0 };
 
 function addBox(x, y, z, sx, sy, sz, texName) {
     var texScale = (texName === "brick") ? [Math.max(sx, sz) / 2, sy / 2] : [1, 1];
@@ -327,7 +328,7 @@ function resetGame() {
     player.x = START.x; player.z = START.z; player.y = 0; player.vy = 0;
     player.yaw = 0; player.pitch = 0; player.onGround = true;
     coins.forEach(function (c) { c.collected = false; });
-    game.elapsed = 0; game.won = false; game.collected = 0;
+    game.elapsed = 0; game.won = false; game.over = false; game.collected = 0;
     showMsg("", 0);
 }
 
@@ -395,7 +396,16 @@ function tryMove(dx, dz) {
 
 function update(dt) {
     game.t += dt;
-    if (game.started && !game.won) game.elapsed += dt;
+    // --- countdown: the clock runs from the first key press / click until win or game over
+    if (game.started && !game.won && !game.over) {
+        game.elapsed += dt;
+        if (game.elapsed >= TIME_LIMIT) {
+            game.elapsed = TIME_LIMIT;
+            game.over = true;
+            showMsg("GAME OVER - time's up!  Coins: " + game.collected + " / " + TOTAL_COINS +
+                    "  (press R to try again)", Infinity);
+        }
+    }
 
     // --- arrow keys turn the camera too (mouse look is the main way)
     if (keys.ArrowLeft)  player.yaw -= 1.8 * dt;
@@ -404,6 +414,7 @@ function update(dt) {
     // --- keyboard movement (relative to where the camera is facing)
     var fwd    = ((keys.KeyW || keys.ArrowUp) ? 1 : 0) - ((keys.KeyS || keys.ArrowDown) ? 1 : 0);
     var strafe = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    if (game.over) { fwd = 0; strafe = 0; }               // player is frozen after game over
     if (fwd !== 0 && strafe !== 0) { fwd *= 0.7071; strafe *= 0.7071; }
     var speed = 5.0;
     var sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
@@ -413,7 +424,7 @@ function update(dt) {
     tryMove(0, dz);
 
     // --- jump with simple gravity
-    if (keys.Space && player.onGround) { player.vy = 8.0; player.onGround = false; }
+    if (keys.Space && player.onGround && !game.over) { player.vy = 8.0; player.onGround = false; }
     if (!player.onGround) {
         player.vy -= 20.0 * dt;
         player.y  += player.vy * dt;
@@ -432,13 +443,13 @@ function update(dt) {
             hit = true;
         }
     });
-    if (hit) {
+    if (hit && !game.over) {
         player.x = START.x; player.z = START.z; player.vy = 0; player.y = 0; player.onGround = true;
         showMsg("Ouch! Back to start", 1.5);
     }
 
     // --- collect coins
-    if (!game.won) {
+    if (!game.won && !game.over) {
         coins.forEach(function (c) {
             if (c.collected) return;
             var ddx = player.x - c.x, ddz = player.z - c.z;
@@ -463,8 +474,11 @@ function update(dt) {
     // --- orbiting light (so the lighting visibly changes)
     lightPos = [6 * Math.cos(game.t * 0.4), 6, 6 * Math.sin(game.t * 0.4)];
 
-    document.getElementById("hud").textContent =
-        "Coins: " + game.collected + " / " + TOTAL_COINS + "     Time: " + game.elapsed.toFixed(1) + "s";
+    var timeLeft = Math.max(0, TIME_LIMIT - game.elapsed);
+    var hud = document.getElementById("hud");
+    hud.textContent = "Coins: " + game.collected + " / " + TOTAL_COINS +
+                      "     Time left: " + timeLeft.toFixed(1) + "s";
+    hud.style.color = (timeLeft < 10 && !game.won) ? "#ff5050" : "#ffffff";   // turns red in the last 10 s
 }
 
 /* ---------- 8. RENDER --------------------------------------------------- */
