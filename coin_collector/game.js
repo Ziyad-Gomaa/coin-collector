@@ -291,6 +291,17 @@ var hazards = [
     { axis: "x", fixed: -1.5, amp:  8, speed: 1.1, phase: 2.5, size: 1.0, x: 0, z: 0 },
     { axis: "x", fixed:  8.0, amp:  9, speed: 1.0, phase: 4.0, size: 1.0, x: 0, z: 0 }
 ];
+
+// Danger tiles: permanent floor traps. (x, z) is the centre, hx / hz the half-size.
+// Standing on one sends you back to the start. You can jump over them (feet above 0.3).
+var traps = [
+    { x: -9.0, z: -7.0, hx: 1.0, hz: 1.0 },    // guards the coin in the north-west corner
+    { x:  9.0, z: -7.0, hx: 1.0, hz: 1.0 },    // guards the coin in the north-east corner
+    { x:  4.5, z:  3.5, hx: 1.0, hz: 1.0 },    // in front of the east coin
+    { x: -8.5, z: -2.0, hx: 1.0, hz: 1.0 },    // beside the west coin
+    { x: -2.5, z:  7.0, hx: 1.5, hz: 1.0 },    // next to the south coin
+    { x:  0.0, z: -4.2, hx: 1.5, hz: 0.8 }     // in the middle of the arena
+];
 var lightPos = [0, 6, 0];
 
 var player = { x: 0, y: 0, z: 0, vy: 0, yaw: 0, pitch: 0, onGround: true };  // y = height of feet
@@ -443,9 +454,16 @@ function update(dt) {
             hit = true;
         }
     });
+    var trapHit = false;
+    traps.forEach(function (t) {
+        if (Math.abs(player.x - t.x) < t.hx && Math.abs(player.z - t.z) < t.hz &&
+            player.y < 0.3) {                           // feet on the floor = trapped (jump to avoid)
+            hit = true; trapHit = true;
+        }
+    });
     if (hit && !game.over) {
         player.x = START.x; player.z = START.z; player.vy = 0; player.y = 0; player.onGround = true;
-        showMsg("Ouch! Back to start", 1.5);
+        showMsg(trapHit ? "Trap! Back to start" : "Ouch! Back to start", 1.5);
     }
 
     // --- collect coins
@@ -530,6 +548,15 @@ function render() {
         drawMesh(cubeMesh, null,
                  modelMatrix([h.x, h.size / 2, h.z], [h.size, h.size, h.size]),
                  { color: [0.85, 0.1, 0.1], shininess: 64, spec: 0.8 });
+    });
+
+    // Danger tiles: flat dark border plus a glowing red pad (the glow pulses; the danger never does)
+    var glow = 0.85 + 0.15 * Math.sin(game.t * 3);
+    traps.forEach(function (t) {
+        drawMesh(cubeMesh, null, modelMatrix([t.x, 0.02, t.z], [2 * t.hx + 0.3, 0.04, 2 * t.hz + 0.3]),
+                 { color: [0.25, 0.04, 0.04], shininess: 4, spec: 0.0 });
+        drawMesh(cubeMesh, null, modelMatrix([t.x, 0.03, t.z], [2 * t.hx, 0.04, 2 * t.hz]),
+                 { color: [1.0 * glow, 0.25 * glow, 0.05 * glow], emissive: true });
     });
 
     // Coins: spinning + bobbing, shiny gold material
